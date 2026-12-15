@@ -1,0 +1,33 @@
+name: android-spike
+on:
+  push:
+    branches: [spike-android]
+    paths: [spike/android/**, .github/workflows/android-spike.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: spike/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.6.0
+      - run: gradle assembleDebug --no-daemon
+      - name: Publish APK as pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk=build/outputs/apk/debug/bt-spike-debug.apk
+          gh release delete android-spike --yes --cleanup-tag || true
+          gh release create android-spike "$apk" --prerelease --target "$GITHUB_SHA" \
+            --title "Android spike (throwaway test app)" \
+            --notes "Test app: can an ordinary app connect/disconnect Bluetooth headphones? Not the real app."
