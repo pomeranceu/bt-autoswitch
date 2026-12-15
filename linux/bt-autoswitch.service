@@ -1,0 +1,11 @@
+[Unit]
+Description=Bluetooth headphones follow the audio
+After=pipewire-pulse.service
+
+[Service]
+ExecStart=%h/.local/bin/bt-autoswitch
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
