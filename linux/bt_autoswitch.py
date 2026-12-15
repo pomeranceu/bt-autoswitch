@@ -52,14 +52,17 @@ def step(state: State, active: bool, connected: bool, now: float, cfg: Config) -
             s.active_since = now
     else:
         s.active_since = None
-        s.suppressed = False
         if s.idle_since is None:
             s.idle_since = now
+        # a track gap or one failed read is not "stopped": require real silence
+        if now - s.idle_since >= cfg.min_play_seconds:
+            s.suppressed = False
 
     if s.was_connected and not connected and active and not s.expect_disconnect:
         s.suppressed = True
-    if not connected:
-        s.expect_disconnect = False
+    if connected and not s.was_connected and not active:
+        s.idle_since = now  # connected by hand or by the headphones: give it a full idle period
+    s.expect_disconnect = False  # only the sample right after our disconnect can be ours
     s.was_connected = connected
 
     action = None

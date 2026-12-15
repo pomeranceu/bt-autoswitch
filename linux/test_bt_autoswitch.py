@@ -46,9 +46,26 @@ class StepTest(unittest.TestCase):
     def test_no_grab_back_after_takeover(self):
         seq = ([(t, True, True) for t in range(6)]
                + [(t, True, False) for t in range(6, 21)]
-               + [(21, False, False)]
-               + [(t, True, False) for t in range(22, 26)])
-        self.assertEqual(run(seq), [(24, "connect")])
+               + [(t, False, False) for t in range(21, 24)]
+               + [(t, True, False) for t in range(24, 28)])
+        self.assertEqual(run(seq), [(26, "connect")])
+
+    def test_one_silent_tick_keeps_takeover(self):
+        seq = ([(t, True, True) for t in range(6)]
+               + [(t, True, False) for t in range(6, 10)]
+               + [(10, False, False)]
+               + [(t, True, False) for t in range(11, 20)])
+        self.assertEqual(run(seq), [])
+
+    def test_manual_connect_not_dropped(self):
+        seq = [(t, False, False) for t in range(101)] + [(t, False, True) for t in range(101, 106)]
+        self.assertEqual(run(seq), [])
+
+    def test_failed_disconnect_then_takeover(self):
+        seq = ([(t, False, True) for t in range(31)]
+               + [(t, True, True) for t in range(31, 40)]
+               + [(t, True, False) for t in range(40, 46)])
+        self.assertEqual(run(seq), [(30, "disconnect")])
 
     def test_own_disconnect_is_not_takeover(self):
         seq = [(t, False, True) for t in range(31)] + [(t, True, False) for t in range(31, 35)]

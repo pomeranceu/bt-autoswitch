@@ -25,14 +25,12 @@ python3 -c 'import tomllib' 2>/dev/null || { echo "Needs Python 3.11 or newer" >
 
 # put <file> at <dest>: from this script's folder when run from a clone, else from GitHub
 place() {
-  local src="" dir
-  dir=$(dirname "${BASH_SOURCE[0]:-/nonexistent}")
-  [[ -f $dir/$1 ]] && src=$dir/$1
-  if [[ -z $src ]]; then
-    src=$(mktemp)
-    curl -fsSL "$RAW/$1" -o "$src"
+  # under `curl | bash` BASH_SOURCE is "bash", not a file: never pick up files from the cwd
+  if [[ -f ${BASH_SOURCE[0]:-} && -f $(dirname "${BASH_SOURCE[0]}")/$1 ]]; then
+    install -Dm"$3" "$(dirname "${BASH_SOURCE[0]}")/$1" "$2"
+  else
+    curl -fsSL "$RAW/$1" | install -Dm"$3" /dev/stdin "$2"
   fi
-  install -Dm"$3" "$src" "$2"
 }
 place bt_autoswitch.py "$BIN" 755
 place bt-autoswitch.service "$UNIT" 644
