@@ -5,7 +5,12 @@ import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothProfile;
+import android.companion.AssociationInfo;
+import android.companion.AssociationRequest;
+import android.companion.BluetoothDeviceFilter;
+import android.companion.CompanionDeviceManager;
 import android.content.Intent;
+import android.content.IntentSender;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
@@ -83,8 +88,12 @@ public class MainActivity extends Activity {
         }
         TextView hint2 = new TextView(this);
         hint2.setTextSize(20);
-        hint2.setText("2) Pak Připojit / Odpojit a pošli screenshot:");
+        hint2.setText("2) Propojit aplikaci, pak Připojit / Odpojit a pošli screenshot:");
         col.addView(hint2);
+        Button link = new Button(this);
+        link.setText("Propojit aplikaci se sluchátky");
+        link.setOnClickListener(v -> associate());
+        col.addView(link);
         Button connect = new Button(this);
         connect.setText("Připojit");
         connect.setOnClickListener(v -> run("connect"));
@@ -110,6 +119,30 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) recreate();
         else line("Oprávnění zamítnuto. Klepni na Povolit Bluetooth.");
+    }
+
+    /** BluetoothDevice.connect() demanded a CDM association: ask the user to approve one. */
+    private void associate() {
+        if (selected == null) { line("Nejdřív vyber sluchátka."); return; }
+        CompanionDeviceManager cdm = getSystemService(CompanionDeviceManager.class);
+        for (AssociationInfo a : cdm.getMyAssociations())
+            if (a.getDeviceMacAddress() != null && a.getDeviceMacAddress().toString().equalsIgnoreCase(selected.getAddress())) {
+                line("Propojení už existuje (id " + a.getId() + ").");
+                return;
+            }
+        AssociationRequest req = new AssociationRequest.Builder()
+            .addDeviceFilter(new BluetoothDeviceFilter.Builder().setAddress(selected.getAddress()).build())
+            .setSingleDevice(true)
+            .build();
+        line("--- propojuji, hledám sluchátka (mají být zapnutá)...");
+        cdm.associate(req, Runnable::run, new CompanionDeviceManager.Callback() {
+            @Override public void onAssociationPending(IntentSender s) {
+                try { startIntentSenderForResult(s, 2, null, 0, 0, 0); }
+                catch (IntentSender.SendIntentException e) { line("Okno nejde otevřít: " + e); }
+            }
+            @Override public void onAssociationCreated(AssociationInfo a) { line("Propojeno (id " + a.getId() + "). Teď zkus Připojit."); }
+            @Override public void onFailure(CharSequence err) { line("Propojení selhalo: " + err); }
+        });
     }
 
     private void run(String action) {

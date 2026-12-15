@@ -8,7 +8,7 @@ android {
         minSdk = 26
         // target 28 hid the BLUETOOTH_CONNECT prompt on Android 17, so the app saw no devices
         targetSdk = 36
-        versionCode = 3
-        versionName = "spike-3"
+        versionCode = 4
+        versionName = "spike-4"
     }
 }
