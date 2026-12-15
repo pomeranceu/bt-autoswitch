@@ -1,6 +1,10 @@
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
-from bt_autoswitch import Config, State, audio_active, step
+from bt_autoswitch import Config, State, audio_active, is_connected, load_config, read_streams, step
 
 CFG = Config(address="2C:BE:EE:A2:62:20")
 
@@ -29,6 +33,9 @@ class StepTest(unittest.TestCase):
 
     def test_disconnects_after_idle(self):
         self.assertEqual(run([(t, False, True) for t in range(31)]), [(30, "disconnect")])
+
+    def test_failed_disconnect_backs_off(self):
+        self.assertEqual(run([(t, False, True) for t in range(62)]), [(30, "disconnect"), (60, "disconnect")])
 
     def test_no_disconnect_while_playing(self):
         self.assertEqual(run([(t, True, True) for t in range(101)]), [])
@@ -64,6 +71,31 @@ class AudioActiveTest(unittest.TestCase):
     def test_easyeffects_is_not_activity(self):
         ee = stream(**{"application.id": "com.github.wwmm.easyeffects"})
         self.assertFalse(audio_active([ee], [ee]))
+
+
+class IoTest(unittest.TestCase):
+    def test_load_config(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d, "config.toml")
+            p.write_text('address = "2C:BE:EE:A2:62:20"\n')
+            self.assertEqual(load_config(p), Config(address="2C:BE:EE:A2:62:20"))
+
+    def test_load_config_missing_address_exits(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d, "config.toml")
+            p.write_text("idle_seconds = 10\n")
+            with self.assertRaises(SystemExit):
+                load_config(p)
+
+    def test_read_streams_survives_failure(self):
+        with mock.patch("subprocess.run", side_effect=FileNotFoundError):
+            self.assertEqual(read_streams(), ([], []))
+
+    def test_is_connected_parses_output(self):
+        for out, want in (("\tConnected: yes\n", True), ("\tConnected: no\n", False)):
+            done = subprocess.CompletedProcess([], 0, stdout=out)
+            with mock.patch("subprocess.run", return_value=done):
+                self.assertEqual(is_connected(CFG.address), want)
 
 
 if __name__ == "__main__":

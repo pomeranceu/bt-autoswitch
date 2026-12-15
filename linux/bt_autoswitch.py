@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
 """bt-autoswitch for Linux: connect the headphones when this computer plays audio,
 disconnect them after a stretch of silence so another device can take them."""
+import json
+import os
+import subprocess
+import sys
+import time
+import tomllib
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 EASYEFFECTS = "com.github.wwmm.easyeffects"
 
@@ -63,4 +70,60 @@ def step(state: State, active: bool, connected: bool, now: float, cfg: Config) -
     elif connected and not active and now - s.idle_since >= cfg.idle_seconds:
         action = "disconnect"
         s.expect_disconnect = True
+        s.idle_since = now  # if it fails, retry after another idle period
     return s, action
+
+
+def load_config(path: Path) -> Config:
+    try:
+        data = tomllib.loads(path.read_text())
+        return Config(address=data["address"],
+                      idle_seconds=data.get("idle_seconds", 30),
+                      min_play_seconds=data.get("min_play_seconds", 2))
+    except (OSError, KeyError, tomllib.TOMLDecodeError) as e:
+        sys.exit(f"bt-autoswitch: {path}: needs a line like address = \"AA:BB:CC:DD:EE:FF\" ({e!r})")
+
+
+def _run(*cmd: str, timeout: float = 5) -> str:
+    # bluetoothctl can hang on an unknown device: the timeout ends it
+    return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          timeout=timeout, check=True).stdout
+
+
+def read_streams() -> tuple[list[dict], list[dict]]:
+    try:
+        return (json.loads(_run("pactl", "-f", "json", "list", "sink-inputs")),
+                json.loads(_run("pactl", "-f", "json", "list", "source-outputs")))
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return [], []  # PipeWire restarting: treat as silence
+
+
+def is_connected(address: str) -> bool:
+    try:
+        return "Connected: yes" in _run("bluetoothctl", "info", address)
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def bluetooth(action: str, address: str) -> None:
+    try:
+        _run("bluetoothctl", action, address, timeout=15)
+        print(f"{action} {address}: ok", flush=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"{action} {address}: failed ({type(e).__name__})", flush=True)
+
+
+def main() -> None:
+    base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    cfg = load_config(base / "bt-autoswitch" / "config.toml")
+    print(f"bt-autoswitch: watching {cfg.address}", flush=True)
+    state = State()
+    while True:
+        state, action = step(state, audio_active(*read_streams()), is_connected(cfg.address), time.monotonic(), cfg)
+        if action:
+            bluetooth(action, cfg.address)
+        time.sleep(1)
+
+
+if __name__ == "__main__":
+    main()
