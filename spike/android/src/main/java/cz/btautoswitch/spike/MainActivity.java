@@ -1,9 +1,11 @@
 package cz.btautoswitch.spike;
 
+import android.Manifest;
 import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothProfile;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -37,6 +39,12 @@ public class MainActivity extends Activity {
         log = new TextView(this);
         line("Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + "), " + Build.MANUFACTURER + " " + Build.MODEL);
 
+        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            line("Povol aplikaci přístup k zařízením v okolí (okno nahoře).");
+            col.addView(log);
+            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 1);
+            return;
+        }
         adapter = BluetoothAdapter.getDefaultAdapter();
         if (adapter == null || !adapter.isEnabled()) {
             line("Zapni Bluetooth a otevři aplikaci znovu.");
@@ -54,7 +62,7 @@ public class MainActivity extends Activity {
         adapter.getProfileProxy(this, l, BluetoothProfile.HEADSET);
 
         TextView hint = new TextView(this);
-        hint.setText("1) Vyber sluchátka  2) Připoj / Odpoj  3) Pošli screenshot logu");
+        hint.setText("1) Klepni na svoje sluchátka v seznamu  2) Připojit / Odpojit  3) Pošli screenshot");
         col.addView(hint);
         try {
             for (BluetoothDevice d : adapter.getBondedDevices()) {
@@ -75,6 +83,12 @@ public class MainActivity extends Activity {
         col.addView(connect);
         col.addView(disconnect);
         col.addView(log);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) recreate();
+        else line("Bez oprávnění to nejde. Nastavení → Aplikace → BT spike → Oprávnění → Zařízení v okolí → Povolit.");
     }
 
     private void run(String action) {
