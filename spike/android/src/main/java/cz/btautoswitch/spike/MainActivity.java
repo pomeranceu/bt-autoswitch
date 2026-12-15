@@ -5,7 +5,9 @@ import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothProfile;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -40,7 +42,11 @@ public class MainActivity extends Activity {
         line("Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + "), " + Build.MANUFACTURER + " " + Build.MODEL);
 
         if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-            line("Povol aplikaci přístup k zařízením v okolí (okno nahoře).");
+            Button allow = new Button(this);
+            allow.setText("Povolit Bluetooth");
+            allow.setOnClickListener(v -> startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
+            col.addView(allow);
+            line("Klepni na Povolit, nebo tam: Oprávnění → Zařízení v okolí → Povolit. Pak se vrať zpět.");
             col.addView(log);
             requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 1);
             return;
@@ -62,7 +68,8 @@ public class MainActivity extends Activity {
         adapter.getProfileProxy(this, l, BluetoothProfile.HEADSET);
 
         TextView hint = new TextView(this);
-        hint.setText("1) Klepni na svoje sluchátka v seznamu  2) Připojit / Odpojit  3) Pošli screenshot");
+        hint.setTextSize(20);
+        hint.setText("1) Klepni na svoje sluchátka:");
         col.addView(hint);
         try {
             for (BluetoothDevice d : adapter.getBondedDevices()) {
@@ -74,6 +81,10 @@ public class MainActivity extends Activity {
         } catch (SecurityException e) {
             line("Nemám oprávnění číst spárovaná zařízení: " + e.getMessage());
         }
+        TextView hint2 = new TextView(this);
+        hint2.setTextSize(20);
+        hint2.setText("2) Pak Připojit / Odpojit a pošli screenshot:");
+        col.addView(hint2);
         Button connect = new Button(this);
         connect.setText("Připojit");
         connect.setOnClickListener(v -> run("connect"));
@@ -85,10 +96,20 @@ public class MainActivity extends Activity {
         col.addView(log);
     }
 
+    private boolean asked;
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // returning from Settings with the permission now granted: rebuild the screen
+        if (asked && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) recreate();
+        asked = checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED;
+    }
+
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) recreate();
-        else line("Bez oprávnění to nejde. Nastavení → Aplikace → BT spike → Oprávnění → Zařízení v okolí → Povolit.");
+        else line("Oprávnění zamítnuto. Klepni na Povolit Bluetooth.");
     }
 
     private void run(String action) {

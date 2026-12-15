@@ -6,9 +6,9 @@ android {
     defaultConfig {
         applicationId = "cz.btautoswitch.spike"
         minSdk = 26
-        // throwaway spike: old target so hidden Bluetooth APIs are least restricted
-        targetSdk = 28
-        versionCode = 1
-        versionName = "spike"
+        // target 28 hid the BLUETOOTH_CONNECT prompt on Android 17, so the app saw no devices
+        targetSdk = 36
+        versionCode = 3
+        versionName = "spike-3"
     }
 }
