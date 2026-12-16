@@ -41,6 +41,9 @@ if (-not (Test-Path $Conf)) {
 
 $settings = Get-Content $Conf -Raw
 if ($settings -match '(?m)^\s*code\s*=\s*"([^"]+)"') { $code = $Matches[1] }
+elseif ($code = (Read-Host 'Code from your other device (Enter to make a new one)').Trim().ToUpper()) {
+    Add-Content $Conf "code = `"$code`"" -Encoding ascii
+}
 else {
     $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
     $bytes = [byte[]]::new(16); [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)

@@ -50,6 +50,10 @@ if [[ ! -e $CONF ]]; then
   printf 'address = "%s"\n' "${addr^^}" >"$CONF"
 fi
 
+if ! grep -q '^code *=' "$CONF"; then
+  read -rp "Code from your other device (Enter to make a new one): " c </dev/tty || c=
+  [[ -n $c ]] && printf 'code = "%s"\n' "$(tr a-z A-Z <<<"$c")" >>"$CONF"
+fi
 code=$("$BIN" --code)  # before the restart, so the service starts with it
 systemctl --user daemon-reload
 systemctl --user enable --now bt-autoswitch

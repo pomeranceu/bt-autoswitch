@@ -75,8 +75,8 @@ driver's reconnect command, as other tools do.
 For headphones that stay with one device (Galaxy Buds), the computer and the phone tell each
 other over Bluetooth LE who is playing, and the holder lets the headphones go. No Wi-Fi needed.
 
-1. Install a computer part above. It prints a code like `ABCD-EFGH-JKLM-NPQR`; use the same
-   code on every device (put `code = "..."` in each computer's settings file).
+1. Install a computer part above. It prints a code like `ABCD-EFGH-JKLM-NPQR`. Installing on
+   another computer asks for it: type the same code on every device.
 2. On the phone, install `bt-autoswitch.apk` from
    [Releases](https://github.com/pomeranceu/bt-autoswitch/releases/tag/android).
 3. Open it, allow what it asks, tap your headphones, type the code.

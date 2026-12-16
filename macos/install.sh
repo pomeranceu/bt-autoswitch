@@ -40,6 +40,10 @@ if [[ ! -e $CONF ]]; then
   mkdir -p "$(dirname "$CONF")"
   printf 'address = "%s"\n' "$(tr a-f A-F <<<"$addr")" >"$CONF"
 fi
+if ! grep -q '^code *=' "$CONF"; then
+  read -rp "Code from your other device (Enter to make a new one): " c </dev/tty || c=
+  [[ -n $c ]] && printf 'code = "%s"\n' "$(tr a-z A-Z <<<"$c")" >>"$CONF"
+fi
 code=$("$BIN" --code)
 
 mkdir -p "$(dirname "$AGENT")"
