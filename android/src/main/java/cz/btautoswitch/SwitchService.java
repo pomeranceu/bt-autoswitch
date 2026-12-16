@@ -49,6 +49,7 @@ public class SwitchService extends Service {
     private byte[] key;
     private Protocol.Inbox inbox;
     private Double lastAdvertised;
+    private String running; // address + code the service runs with
     private final AdvertiseCallback advertised = new AdvertiseCallback() {
         @Override public void onStartFailure(int code) { log("Vysílání selhalo (" + code + ")"); }
     };
@@ -89,9 +90,12 @@ public class SwitchService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
+        SharedPreferences p = prefs(this);
+        String wanted = p.getString("address", "") + " " + p.getString("code", "");
+        if (wanted.equals(running)) return START_STICKY; // the app was just opened: nothing changed
+        running = wanted;
         ui.removeCallbacksAndMessages(null);
         stopRadio();
-        SharedPreferences p = prefs(this);
         audio = getSystemService(AudioManager.class);
         adapter = getSystemService(BluetoothManager.class).getAdapter();
         try {
@@ -103,7 +107,7 @@ public class SwitchService extends Service {
             return START_NOT_STICKY;
         }
         inbox = new Protocol.Inbox(key, me);
-        adapter.getProfileProxy(this, new BluetoothProfile.ServiceListener() {
+        if (a2dp == null) adapter.getProfileProxy(this, new BluetoothProfile.ServiceListener() {
             public void onServiceConnected(int profile, BluetoothProfile proxy) { a2dp = (BluetoothA2dp) proxy; }
             public void onServiceDisconnected(int profile) { a2dp = null; }
         }, BluetoothProfile.A2DP);
@@ -181,6 +185,7 @@ public class SwitchService extends Service {
     @Override public void onDestroy() {
         ui.removeCallbacksAndMessages(null);
         stopRadio();
+        if (a2dp != null) adapter.closeProfileProxy(BluetoothProfile.A2DP, a2dp);
         super.onDestroy();
     }
 

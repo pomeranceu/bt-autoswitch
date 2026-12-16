@@ -32,9 +32,10 @@ Log($"watching {cfg.Address}");
 var me = (ushort)Random.Shared.Next(0x10000);
 var inbox = cfg.Key is { } k ? new Inbox(k, me) : null;
 BluetoothLEAdvertisementPublisher? publisher = null;
+BluetoothLEAdvertisementWatcher? watcher = null;
 if (inbox is not null)
 {
-    var watcher = new BluetoothLEAdvertisementWatcher { ScanningMode = BluetoothLEScanningMode.Passive };
+    watcher = new BluetoothLEAdvertisementWatcher { ScanningMode = BluetoothLEScanningMode.Passive };
     watcher.Received += (_, a) =>
     {
         foreach (var m in a.Advertisement.ManufacturerData)
@@ -71,8 +72,14 @@ bool Connected()
 var policy = new Policy(cfg);
 double? lastAdvertised = null;
 var clock = System.Diagnostics.Stopwatch.StartNew();
+var tick = 0;
 while (true)
 {
+    // Bluetooth was off or the adapter reset: the watcher stops for good, start it again
+    if (watcher is not null && ++tick % 30 == 0 && watcher.Status != BluetoothLEAdvertisementWatcherStatus.Started)
+    {
+        try { watcher.Start(); } catch (Exception) { }
+    }
     var inCall = Audio.Recording();
     var active = Audio.Playing() || inCall;
     var connected = Connected();
