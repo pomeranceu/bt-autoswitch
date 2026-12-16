@@ -166,6 +166,19 @@ func ensureCode() -> String {
     return code
 }
 
+/// The 16-byte message as a 128-bit UUID, bytes in the order of its written form (as BlueZ and Android do).
+func uuid(_ d: [UInt8]) -> CBUUID {
+    let t = (d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8], d[9], d[10], d[11], d[12], d[13], d[14], d[15])
+    return CBUUID(nsuuid: UUID(uuid: t))
+}
+
+/// Bytes of a 128-bit UUID in written order; nil for 16/32-bit ones. Goes through the string:
+/// CBUUID.data's byte order is not documented.
+func bytes(_ u: CBUUID) -> [UInt8]? {
+    guard let x = UUID(uuidString: u.uuidString) else { return nil }
+    return withUnsafeBytes(of: x.uuid) { Array($0) }
+}
+
 // MARK: audio
 
 /// Some app uses the default output (or input) device. Like Linux, an open silent stream counts.
@@ -209,7 +222,7 @@ final class Radio: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDelega
     func centralManager(_ c: CBCentralManager, didDiscover p: CBPeripheral,
                         advertisementData ad: [String: Any], rssi: NSNumber) {
         for key in [CBAdvertisementDataServiceUUIDsKey, CBAdvertisementDataOverflowServiceUUIDsKey] {
-            for u in ad[key] as? [CBUUID] ?? [] where u.data.count == 16 { onData(Array(u.data)) }
+            for u in ad[key] as? [CBUUID] ?? [] { if let b = bytes(u) { onData(b) } }
         }
         if let m = ad[CBAdvertisementDataManufacturerDataKey] as? Data, m.count == 18, m[m.startIndex] == 0xFF,
            m[m.startIndex + 1] == 0xFF {  // company ID, little-endian
@@ -224,7 +237,7 @@ final class Radio: NSObject, CBCentralManagerDelegate, CBPeripheralManagerDelega
         payload = data
         guard peripheral.state == .poweredOn else { return }
         peripheral.stopAdvertising()
-        if let d = data { peripheral.startAdvertising([CBAdvertisementDataServiceUUIDsKey: [CBUUID(data: Data(d))]]) }
+        if let d = data { peripheral.startAdvertising([CBAdvertisementDataServiceUUIDsKey: [uuid(d)]]) }
     }
 }
 
@@ -242,7 +255,8 @@ func selfTest() -> Never {
     check(parseWant(key: key, vector)! == (0x0102, 1_800_000_000, 1_799_999_990), "round trip")
     var bad = vector; bad[4] ^= 1
     check(parseWant(key: key, bad) == nil, "tamper")
-    check(Array(CBUUID(data: Data(vector)).data) == vector, "uuid keeps byte order")
+    check(bytes(uuid(vector)) == vector, "uuid keeps byte order")
+    check(uuid(vector).uuidString.lowercased() == "b201026b-49d2-0000-0a04-09eee0a70186", "uuid text as on Linux")
 
     let box = Inbox(key: key, me: 1)
     box.add(packWant(key: key, sender: 1, now: 1000, since: 990), wall: 1000)
