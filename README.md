@@ -3,7 +3,7 @@
 Bluetooth headphones follow the audio: the computer that starts playing connects them, and
 after 30 s of silence lets them go back to your phone. Runs invisibly in the background.
 
-Status: Linux works. macOS and Windows are next.
+Status: Linux tested. Android, macOS and Windows built and unit-tested, not yet tried on hardware.
 
 ## Linux
 
@@ -46,13 +46,37 @@ min_play_seconds = 2           # shorter sounds (notifications) do not grab them
 - It sees that an app holds an open audio stream, not whether it is audible: an app that
   keeps a silent stream open (some games, voice chat) counts as playing.
 
+## macOS
+
+Pair the headphones once in System Settings > Bluetooth, then in Terminal:
+
+```
+curl -fsSL https://raw.githubusercontent.com/pomeranceu/bt-autoswitch/main/macos/install.sh | bash
+```
+
+Allow Bluetooth when macOS asks. Remove: the same command with `bash -s -- --uninstall`.
+Log: `~/Library/Logs/bt-autoswitch.log`. Settings: `~/.config/bt-autoswitch/config.toml`.
+
+## Windows
+
+Pair the headphones once in Settings > Bluetooth, then in PowerShell:
+
+```
+irm https://raw.githubusercontent.com/pomeranceu/bt-autoswitch/main/windows/install.ps1 | iex
+```
+
+Remove: `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/pomeranceu/bt-autoswitch/main/windows/install.ps1))) -Uninstall`.
+Log: `%LOCALAPPDATA%\bt-autoswitch\log.txt`. Settings: `%USERPROFILE%\.config\bt-autoswitch\config.toml`.
+Windows has no public API to connect Bluetooth audio; this uses the Bluetooth audio
+driver's reconnect command, as other tools do.
+
 ## Phone (Android)
 
 For headphones that stay with one device (Galaxy Buds), the computer and the phone tell each
 other over Bluetooth LE who is playing, and the holder lets the headphones go. No Wi-Fi needed.
 
-1. Install the Linux part above. It prints a code like `ABCD-EFGH-JKLM-NPQR`
-   (`~/.local/bin/bt-autoswitch --code` shows it again).
+1. Install a computer part above. It prints a code like `ABCD-EFGH-JKLM-NPQR`; use the same
+   code on every device (put `code = "..."` in each computer's settings file).
 2. On the phone, install `bt-autoswitch.apk` from
    [Releases](https://github.com/pomeranceu/bt-autoswitch/releases/tag/android).
 3. Open it, allow what it asks, tap your headphones, type the code.
@@ -60,6 +84,10 @@ other over Bluetooth LE who is playing, and the holder lets the headphones go. N
 The last device to start playing gets the headphones; a call is never interrupted. The phone
 keeps them when nothing plays. Every message is signed with the code, so other people's
 devices cannot take them.
+
+On Linux, with the code set, the headphones stay blocked in BlueZ while this computer does
+not want them. Otherwise BlueZ and the headphones keep reconnecting them to the computer
+while the phone takes them back. Stopping the service unblocks them.
 
 ## Dual boot (Linux and macOS on one Mac)
 
