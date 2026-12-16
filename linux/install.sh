@@ -50,10 +50,11 @@ if [[ ! -e $CONF ]]; then
   printf 'address = "%s"\n' "${addr^^}" >"$CONF"
 fi
 
+code=$("$BIN" --code)  # before the restart, so the service starts with it
 systemctl --user daemon-reload
 systemctl --user enable --now bt-autoswitch
 systemctl --user restart bt-autoswitch  # pick up a new version on reinstall
 echo "bt-autoswitch is running. Settings: $CONF"
 python3 -c 'import dbus, gi' 2>/dev/null \
   || echo "Handoff to the phone app needs python3-dbus and python3-gobject (install them, then run this again)."
-echo "Code for the phone app: $("$BIN" --code)"
+echo "Code for the phone app: $code"
