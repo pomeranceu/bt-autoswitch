@@ -98,6 +98,15 @@ class HandoffTest(unittest.TestCase):
             self.assertIsNone(action)
             self.assertFalse(wants(state, True, False, t, PAIRED))
 
+    def test_releases_at_most_once_a_minute(self):
+        state, actions = State(), []
+        for t in range(130):
+            # the other device takes them straight back and keeps asking
+            state, action = self.tick(state, False, True, t, peer_since=990 if t % 5 == 0 else None)
+            if action:
+                actions.append(t)
+        self.assertEqual(actions, [0, 60, 120])
+
     def test_older_player_does_not_win(self):
         state, _ = self.tick(State(), True, True, 0)
         _, action = self.tick(state, True, True, 5, peer_since=999)

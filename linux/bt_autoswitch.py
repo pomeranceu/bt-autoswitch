@@ -22,6 +22,7 @@ MAGIC = b"\x42\x11"  # 'B', protocol version 1 + message type WANT
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I
 MAX_SKEW = 60  # seconds a message may differ from our clock
 ADVERTISE_EVERY = 5
+RELEASE_EVERY = 60  # a phone that takes the headphones straight back must not start a loop
 
 
 @dataclass
@@ -42,6 +43,7 @@ class State:
     was_connected: bool = False
     expect_disconnect: bool = False  # the last disconnect was ours
     play_wall: float | None = None  # wall-clock start of the current playback, compared with peers
+    released_at: float = float("-inf")  # last release for a peer
 
 
 def _counts(s: dict) -> bool:
@@ -92,13 +94,14 @@ def step(state: State, active: bool, connected: bool, now: float, cfg: Config,
     s.was_connected = connected
 
     action = None
-    if (peer_since is not None and connected and not in_call
+    if (peer_since is not None and connected and not in_call and now - s.released_at >= RELEASE_EVERY
             and (not active or peer_since > s.play_wall)):
         # last to start playing wins
         action = "disconnect"
         s.expect_disconnect = True
         s.suppressed = active
         s.idle_since = now
+        s.released_at = now
     elif (active and not connected and not s.suppressed
             and now - s.active_since >= cfg.min_play_seconds and now >= s.retry_at):
         action = "connect"

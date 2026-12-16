@@ -3,9 +3,10 @@ package cz.btautoswitch;
 /** Phone side of the handoff: linux/bt_autoswitch.py step() without the idle release
  *  (the phone is home: it keeps the headphones when nothing plays). Times in seconds. */
 final class Policy {
-    static final double MIN_PLAY = 2, RETRY = 30;
+    // RELEASE_EVERY: Samsung takes the headphones straight back; releasing on every WANT made a loop
+    static final double MIN_PLAY = 2, RETRY = 30, RELEASE_EVERY = 60;
     private Double activeSince, idleSince, playWall;
-    private double retryAt;
+    private double retryAt, releasedAt = Double.NEGATIVE_INFINITY;
     private boolean suppressed, wasConnected, expectDisconnect;
 
     /** "connect", "disconnect" or null. peerSince: a fresh WANT arrived; its sender started playing then. */
@@ -23,9 +24,11 @@ final class Policy {
         expectDisconnect = false;
         wasConnected = connected;
 
-        if (peerSince != null && connected && !inCall && (!active || peerSince > playWall)) {
+        if (peerSince != null && connected && !inCall && now - releasedAt >= RELEASE_EVERY
+                && (!active || peerSince > playWall)) {
             expectDisconnect = true; // last to start playing wins
             suppressed = active;
+            releasedAt = now;
             return "disconnect";
         }
         if (active && !connected && !suppressed && now - activeSince >= MIN_PLAY && now >= retryAt) {

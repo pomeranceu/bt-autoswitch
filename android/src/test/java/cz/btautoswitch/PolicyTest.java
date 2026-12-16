@@ -15,6 +15,14 @@ public class PolicyTest {
         assertNull(p.step(false, false, 2, 1002, null, false));
     }
 
+    @Test public void releasesAtMostOnceAMinute() {
+        Policy p = new Policy();
+        List<Integer> at = new ArrayList<>();
+        for (int t = 0; t < 130; t++)
+            if (p.step(false, true, t, 1000 + t, t % 5 == 0 ? 990L : null, false) != null) at.add(t);
+        assertEquals(List.of(0, 60, 120), at);
+    }
+
     @Test public void keepsHeadphonesWhenIdle() {
         Policy p = new Policy();
         for (int t = 0; t < 200; t++) assertNull(p.step(false, true, t, 1000 + t, null, false));
