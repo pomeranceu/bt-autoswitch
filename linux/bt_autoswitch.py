@@ -286,6 +286,8 @@ def main() -> None:
         return
     cfg = load_config(path)
     print(f"bt-autoswitch: watching {cfg.address}", flush=True)
+    # untrusted: every connect the headphones start pops an authorization dialog and audio is refused
+    bluetooth("trust", cfg.address)
     me = secrets.randbits(32)
     inbox = Inbox(cfg.key, me) if cfg.key else None
     advertise = None
