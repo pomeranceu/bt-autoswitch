@@ -10,6 +10,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - run: bash -n macos/install.sh
       - run: macos/build.sh
       - name: Publish app
         env:

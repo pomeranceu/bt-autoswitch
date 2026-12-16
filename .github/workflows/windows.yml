@@ -17,6 +17,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - name: Check installer syntax
+        run: |
+          $err = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD/install.ps1", [ref]$null, [ref]$err) | Out-Null
+          if ($err) { $err; exit 1 }
       - run: dotnet publish -c Release -o out
       - name: Self-test
         run: |
