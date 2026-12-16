@@ -1,0 +1,21 @@
+name: macos
+on:
+  push:
+    paths: [macos/**, .github/workflows/macos.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: macos/build.sh
+      - name: Publish app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete macos --yes --cleanup-tag || true
+          gh release create macos macos/build/BTAutoSwitch.zip --target "$GITHUB_SHA" \
+            --title "bt-autoswitch for macOS" \
+            --notes "Install with macos/install.sh. Built from ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}."
