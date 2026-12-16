@@ -49,7 +49,7 @@ public class PolicyTest {
         Policy p = new Policy();
         List<Integer> at = new ArrayList<>();
         for (int t = 0; t < 45; t++) if (p.step(true, false, t, 1000 + t, null, false) != null) at.add(t);
-        assertEquals(List.of(2, 7, 12, 17, 22, 27, 32), at);
+        assertEquals(List.of(2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30), at);
         assertTrue(p.wants(true, false, 44));
     }
 }

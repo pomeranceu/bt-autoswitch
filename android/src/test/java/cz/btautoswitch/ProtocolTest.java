@@ -15,14 +15,16 @@ public class ProtocolTest {
 
     @Test public void sameBytesAsLinux() {
         // VECTOR in linux/test_bt_autoswitch.py
-        assertEquals("4211010203046b49d2006b49d1f6ff52590208928a7e",
-            hex(Protocol.packWant(KEY, 0x01020304, 1_800_000_000L, 1_799_999_990L)));
+        assertEquals("b201026b49d200000a0409eee0a70186",
+            hex(Protocol.packWant(KEY, 0x0102, 1_800_000_000L, 1_799_999_990L)));
     }
 
     @Test public void roundTripAndTamper() {
         byte[] d = Protocol.packWant(KEY, 7, 1_800_000_000L, 1_799_999_990L);
         assertArrayEquals(new long[]{7, 1_800_000_000L, 1_799_999_990L}, Protocol.parseWant(KEY, d));
         assertNull(Protocol.parseWant(Protocol.key("ZZZZ"), d));
+        assertArrayEquals(d, Protocol.fromUuid(Protocol.toUuid(d)));
+        assertEquals("b2", Protocol.toUuid(d).toString().substring(0, 2));
         d[10] ^= 1;
         assertNull(Protocol.parseWant(KEY, d));
     }

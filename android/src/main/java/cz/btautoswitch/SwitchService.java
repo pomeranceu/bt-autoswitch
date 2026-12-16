@@ -25,6 +25,7 @@ import android.media.AudioManager;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.ParcelUuid;
 import android.os.SystemClock;
 
 import java.security.SecureRandom;
@@ -40,7 +41,7 @@ public class SwitchService extends Service {
     static final ArrayDeque<String> LOG = new ArrayDeque<>();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Policy policy = new Policy();
-    private final int me = new SecureRandom().nextInt();
+    private final int me = new SecureRandom().nextInt(0x10000);
     private AudioManager audio;
     private BluetoothAdapter adapter;
     private BluetoothA2dp a2dp;
@@ -54,7 +55,11 @@ public class SwitchService extends Service {
     private final ScanCallback heard = new ScanCallback() {
         @Override public void onScanResult(int type, ScanResult r) {
             ScanRecord rec = r.getScanRecord();
-            if (rec != null) inbox.add(rec.getManufacturerSpecificData(Protocol.COMPANY), System.currentTimeMillis() / 1000);
+            if (rec == null) return;
+            long wall = System.currentTimeMillis() / 1000;
+            inbox.add(rec.getManufacturerSpecificData(Protocol.COMPANY), wall); // from Windows
+            if (rec.getServiceUuids() != null)
+                for (ParcelUuid u : rec.getServiceUuids()) inbox.add(Protocol.fromUuid(u.getUuid()), wall);
         }
         @Override public void onScanFailed(int code) { log("Skenování selhalo (" + code + ")"); }
     };
@@ -103,10 +108,12 @@ public class SwitchService extends Service {
             public void onServiceDisconnected(int profile) { a2dp = null; }
         }, BluetoothProfile.A2DP);
         try {
-            ScanFilter f = new ScanFilter.Builder()
-                .setManufacturerData(Protocol.COMPANY, Protocol.MAGIC, new byte[]{(byte) 0xFF, (byte) 0xFF}).build();
-            // with a filter Android keeps scanning while the screen is off
-            adapter.getBluetoothLeScanner().startScan(List.of(f),
+            ScanFilter uuid = new ScanFilter.Builder()
+                .setServiceUuid(new ParcelUuid(Protocol.UUID_PREFIX), new ParcelUuid(Protocol.UUID_MASK)).build();
+            ScanFilter windows = new ScanFilter.Builder()
+                .setManufacturerData(Protocol.COMPANY, new byte[]{Protocol.MAGIC}, new byte[]{(byte) 0xFF}).build();
+            // with filters Android keeps scanning while the screen is off
+            adapter.getBluetoothLeScanner().startScan(List.of(uuid, windows),
                 new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build(), heard);
             log("Běží: " + headphones.getName());
         } catch (RuntimeException e) { // Bluetooth off or permission missing
@@ -147,7 +154,7 @@ public class SwitchService extends Service {
         adv.startAdvertising(
             new AdvertiseSettings.Builder().setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
                 .setConnectable(false).setTimeout(0).build(),
-            new AdvertiseData.Builder().addManufacturerData(Protocol.COMPANY, payload).build(),
+            new AdvertiseData.Builder().addServiceUuid(new ParcelUuid(Protocol.toUuid(payload))).build(),
             advertised);
     }
 

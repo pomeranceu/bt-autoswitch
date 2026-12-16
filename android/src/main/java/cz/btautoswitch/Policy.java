@@ -32,7 +32,7 @@ final class Policy {
             return "disconnect";
         }
         if (active && !connected && !suppressed && now - activeSince >= MIN_PLAY && now >= retryAt) {
-            retryAt = now + (now - activeSince < 30 ? 5 : RETRY); // the holder may be letting go right now
+            retryAt = now + (now - activeSince < 30 ? 2 : RETRY); // the holder may be letting go right now
             return "connect";
         }
         return null;

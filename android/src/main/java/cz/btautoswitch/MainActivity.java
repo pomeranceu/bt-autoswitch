@@ -85,6 +85,9 @@ public class MainActivity extends Activity {
     private void build() {
         col.removeAllViews();
         SharedPreferences prefs = SwitchService.prefs(this);
+        try { // so a screenshot shows which build is installed
+            setTitle("bt-autoswitch " + getPackageManager().getPackageInfo(getPackageName(), 0).versionName);
+        } catch (PackageManager.NameNotFoundException ignored) { }
         if (!btAllowed()) {
             heading("Aplikace potřebuje přístup k zařízením v okolí.");
             button("Povolit", () -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
