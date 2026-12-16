@@ -8,6 +8,7 @@ import hmac
 import json
 import os
 import secrets
+import signal
 import struct
 import subprocess
 import sys
@@ -15,10 +16,11 @@ import time
 import tomllib
 from dataclasses import dataclass, replace
 from pathlib import Path
+from uuid import UUID
 
 EASYEFFECTS = "com.github.wwmm.easyeffects"
-COMPANY = 0xFFFF  # Bluetooth company ID reserved for testing
-MAGIC = b"\x42\x11"  # 'B', protocol version 1 + message type WANT
+COMPANY = 0xFFFF  # Bluetooth company ID reserved for testing; Windows sends the message here
+MAGIC = 0xB2  # first byte of a WANT, protocol version 2
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I
 MAX_SKEW = 60  # seconds a message may differ from our clock
 ADVERTISE_EVERY = 5
@@ -107,12 +109,23 @@ def step(state: State, active: bool, connected: bool, now: float, cfg: Config,
         action = "connect"
         # a peer may be letting them go right now: retry soon at first
         fast = cfg.key is not None and now - s.active_since < 30
-        s.retry_at = now + (5 if fast else cfg.retry_seconds)
+        s.retry_at = now + (2 if fast else cfg.retry_seconds)
     elif connected and not active and now - s.idle_since >= cfg.idle_seconds:
         action = "disconnect"
         s.expect_disconnect = True
         s.idle_since = now  # if it fails, retry after another idle period
     return s, action
+
+
+def hold(action: str | None, wanted: bool, connected: bool, blocked: bool) -> list[str]:
+    """bluetoothctl commands that keep the headphones blocked here unless this computer wants them."""
+    if action == "disconnect":
+        return ["block"]  # disconnects too, and nothing reconnects them behind our back
+    if action == "connect" or wanted:
+        return (["unblock"] if blocked else []) + ([action] if action else [])
+    if not connected and not blocked:
+        return ["block"]
+    return [action] if action else []
 
 
 def key_from_code(code: str) -> bytes:
@@ -125,17 +138,20 @@ def new_code() -> str:
 
 
 def pack_want(key: bytes, sender: int, now: float, since: float) -> bytes:
-    body = MAGIC + struct.pack(">III", sender, int(now), int(since))
-    return body + hmac.new(key, body, hashlib.sha256).digest()[:8]
+    """16 bytes, so it fits one 128-bit service UUID: all macOS can advertise."""
+    age = min(max(int(now) - int(since), 0), 0xFFFF)
+    body = struct.pack(">BHIH", MAGIC, sender & 0xFFFF, int(now), age)
+    return body + hmac.new(key, body, hashlib.sha256).digest()[:7]
 
 
 def parse_want(key: bytes, data: bytes) -> tuple[int, int, int] | None:
     """(sender, now, since) of a genuine WANT, else None."""
-    if len(data) != 22 or data[:2] != MAGIC:
+    if len(data) != 16 or data[0] != MAGIC:
         return None
-    if not hmac.compare_digest(hmac.new(key, data[:14], hashlib.sha256).digest()[:8], data[14:]):
+    if not hmac.compare_digest(hmac.new(key, data[:9], hashlib.sha256).digest()[:7], data[9:]):
         return None
-    return struct.unpack(">III", data[2:14])
+    _, sender, now, age = struct.unpack(">BHIH", data[:9])
+    return sender, now, now - age
 
 
 class Inbox:
@@ -189,11 +205,17 @@ def read_streams() -> tuple[list[dict], list[dict]]:
         return [], []  # PipeWire restarting: treat as silence
 
 
-def is_connected(address: str) -> bool:
+def device_state(address: str) -> tuple[bool, bool]:
+    """(connected, blocked)."""
     try:
-        return "Connected: yes" in _run("bluetoothctl", "info", address)
+        out = _run("bluetoothctl", "info", address)
     except (OSError, subprocess.SubprocessError):
-        return False
+        return False, False
+    return "Connected: yes" in out, "Blocked: yes" in out
+
+
+def is_connected(address: str) -> bool:
+    return device_state(address)[0]
 
 
 def bluetooth(action: str, address: str) -> None:
@@ -231,6 +253,9 @@ def start_radio(on_data):
         data = props.get("ManufacturerData", {}).get(COMPANY)
         if data is not None:
             on_data(bytes(data))
+        for u in props.get("UUIDs", []):  # BlueZ keeps old ones too: the inbox drops them as stale
+            if u.lower().startswith(f"{MAGIC:02x}"):
+                on_data(UUID(str(u)).bytes)
 
     bus.add_signal_receiver(lambda iface, changed, _gone: iface == "org.bluez.Device1" and device_props(changed),
                             "PropertiesChanged", "org.freedesktop.DBus.Properties", "org.bluez")
@@ -249,9 +274,7 @@ def start_radio(on_data):
 
         @dbus.service.method("org.freedesktop.DBus.Properties", in_signature="s", out_signature="a{sv}")
         def GetAll(self, _iface):
-            data = dbus.Array(self.payload, signature="y")
-            return {"Type": "broadcast",
-                    "ManufacturerData": dbus.Dictionary({dbus.UInt16(COMPANY): data}, signature="qv")}
+            return {"Type": "broadcast", "ServiceUUIDs": dbus.Array([str(UUID(bytes=self.payload))], signature="s")}
 
         @dbus.service.method("org.bluez.LEAdvertisement1")
         def Release(self):
@@ -291,7 +314,7 @@ def main() -> None:
     print(f"bt-autoswitch: watching {cfg.address}", flush=True)
     # untrusted: every connect the headphones start pops an authorization dialog and audio is refused
     bluetooth("trust", cfg.address)
-    me = secrets.randbits(32)
+    me = secrets.randbits(16)
     inbox = Inbox(cfg.key, me) if cfg.key else None
     advertise = None
     if inbox:
@@ -302,31 +325,48 @@ def main() -> None:
             print(f"bt-autoswitch: BLE handoff off ({e!r})", flush=True)
     state = State()
     last_adv = None
+    # With handoff on, the headphones stay blocked here unless this computer wants them.
+    # Otherwise BlueZ (ReconnectAttempts) and the headphones keep reconnecting them here,
+    # the phone takes them back, and they flap: connected, disconnected, connected...
+    holding = advertise is not None
 
     def tick():
         nonlocal state, last_adv
         sinks, sources = read_streams()
-        active, connected = audio_active(sinks, sources), is_connected(cfg.address)
+        active = audio_active(sinks, sources)
+        connected, blocked = device_state(cfg.address)
         now, wall = time.monotonic(), time.time()
         state, action = step(state, active, connected, now, cfg, wall,
                              inbox.pop() if advertise else None, mic_in_use(sources))
+        wanted = wants(state, active, connected, now, cfg)
+        commands = hold(action, wanted, connected, blocked) if holding else [action] if action else []
         if advertise:
             # before the action: a connect blocks for seconds, the others should hear us first
-            if wants(state, active, connected, now, cfg):
+            if wanted:
                 if last_adv is None or now - last_adv >= ADVERTISE_EVERY:
                     advertise(pack_want(cfg.key, me, wall, state.play_wall))
                     last_adv = now
             elif last_adv is not None:
                 advertise(None)
                 last_adv = None
-        if action:
-            bluetooth(action, cfg.address)
+        for command in commands:
+            bluetooth(command, cfg.address)
         return True
 
     if advertise:
         from gi.repository import GLib
+        loop = GLib.MainLoop()
+        try:
+            from gi.repository import GLibUnix
+            signal_add = GLibUnix.signal_add
+        except ImportError:  # PyGObject before 3.52
+            signal_add = GLib.unix_signal_add
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            signal_add(GLib.PRIORITY_HIGH, sig, loop.quit)
         GLib.timeout_add_seconds(1, tick)
-        GLib.MainLoop().run()
+        loop.run()
+        bluetooth("unblock", cfg.address)  # stopped or uninstalled: leave them usable by hand
+        return
     while True:
         tick()
         time.sleep(1)

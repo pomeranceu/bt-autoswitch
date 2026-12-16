@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bt_autoswitch import (Config, Inbox, State, audio_active, ensure_code, is_connected, key_from_code, load_config,
+from bt_autoswitch import (Config, Inbox, State, audio_active, ensure_code, hold, is_connected, key_from_code, load_config,
                            pack_want, parse_want, read_streams, step, wants)
 
 CFG = Config(address="2C:BE:EE:A2:62:20")
@@ -75,7 +75,7 @@ class StepTest(unittest.TestCase):
 
 KEY = key_from_code("ABCD-EFGH-JKLM-NPQR")
 PAIRED = Config(address=CFG.address, key=KEY)
-VECTOR = "4211010203046b49d2006b49d1f6ff52590208928a7e"
+VECTOR = "b201026b49d200000a0409eee0a70186"
 
 
 class HandoffTest(unittest.TestCase):
@@ -130,13 +130,13 @@ class HandoffTest(unittest.TestCase):
             state, action = self.tick(state, True, False, t)
             if action:
                 actions.append(t)
-        self.assertEqual(actions, [2, 7, 12, 17, 22, 27, 32])  # then every 30 s
+        self.assertEqual(actions, list(range(2, 31, 2)))  # then every 30 s
 
 
 class ProtocolTest(unittest.TestCase):
     def test_round_trip(self):
         data = pack_want(KEY, 7, 1_800_000_000, 1_799_999_990)
-        self.assertEqual(len(data), 22)
+        self.assertEqual(len(data), 16)
         self.assertEqual(parse_want(KEY, data), (7, 1_800_000_000, 1_799_999_990))
 
     def test_wrong_key_or_tampered_rejected(self):
@@ -149,8 +149,13 @@ class ProtocolTest(unittest.TestCase):
 
     def test_vector_shared_with_android(self):
         # same bytes in android/src/test/java/cz/btautoswitch/ProtocolTest.java
-        self.assertEqual(pack_want(KEY, 0x01020304, 1_800_000_000, 1_799_999_990).hex(),
+        self.assertEqual(pack_want(KEY, 0x0102, 1_800_000_000, 1_799_999_990).hex(),
                          VECTOR)
+
+    def test_age_is_capped_and_survives_uuid(self):
+        from uuid import UUID
+        data = pack_want(KEY, 7, 1_800_000_000, 0)
+        self.assertEqual(parse_want(KEY, UUID(str(UUID(bytes=data))).bytes), (7, 1_800_000_000, 1_800_000_000 - 0xFFFF))
 
     def test_inbox(self):
         box = Inbox(KEY, me=1)
@@ -163,6 +168,26 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(box.pop(), 995)
         box.add(msg, wall=1003)
         self.assertIsNone(box.pop())
+
+
+class HoldTest(unittest.TestCase):
+    def test_release_blocks(self):
+        self.assertEqual(hold("disconnect", False, True, False), ["block"])
+
+    def test_connect_unblocks_first(self):
+        self.assertEqual(hold("connect", True, False, True), ["unblock", "connect"])
+        self.assertEqual(hold("connect", True, False, False), ["connect"])
+
+    def test_wanting_between_attempts_stays_unblocked(self):
+        self.assertEqual(hold(None, True, False, True), ["unblock"])
+        self.assertEqual(hold(None, True, False, False), [])
+
+    def test_idle_and_free_gets_blocked(self):
+        self.assertEqual(hold(None, False, False, False), ["block"])
+        self.assertEqual(hold(None, False, False, True), [])
+
+    def test_connected_by_hand_is_left_alone(self):
+        self.assertEqual(hold(None, False, True, False), [])
 
 
 class AudioActiveTest(unittest.TestCase):
