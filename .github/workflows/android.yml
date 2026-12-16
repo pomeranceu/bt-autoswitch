@@ -1,0 +1,42 @@
+name: android
+on:
+  push:
+    paths: [android/**, .github/workflows/android.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.6.0
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          # without it: a throwaway debug key, and each new APK needs the old one uninstalled
+          [ -n "$KEYSTORE" ] || { echo "::warning::secret ANDROID_KEYSTORE_B64 missing"; exit 0; }
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/signing.p12"
+          echo "SIGNING_STORE=$RUNNER_TEMP/signing.p12" >> "$GITHUB_ENV"
+      - run: gradle testDebugUnitTest assembleDebug --no-daemon
+        env:
+          SIGNING_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/outputs/apk/debug/bt-autoswitch-debug.apk bt-autoswitch.apk
+          gh release delete android --yes --cleanup-tag || true
+          gh release create android bt-autoswitch.apk --target "$GITHUB_SHA" \
+            --title "bt-autoswitch for Android" \
+            --notes "Install on the phone, then follow the steps in the app. Built from ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}."

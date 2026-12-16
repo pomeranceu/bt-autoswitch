@@ -1,2 +1,4 @@
 __pycache__/
 .superpowers/
+android/build/
+android/.gradle/

@@ -4,7 +4,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bt_autoswitch import Config, State, audio_active, is_connected, load_config, read_streams, step
+from bt_autoswitch import (Config, Inbox, State, audio_active, ensure_code, is_connected, key_from_code, load_config,
+                           pack_want, parse_want, read_streams, step, wants)
 
 CFG = Config(address="2C:BE:EE:A2:62:20")
 
@@ -72,6 +73,89 @@ class StepTest(unittest.TestCase):
         self.assertEqual(run(seq), [(30, "disconnect"), (33, "connect")])
 
 
+KEY = key_from_code("ABCD-EFGH-JKLM-NPQR")
+PAIRED = Config(address=CFG.address, key=KEY)
+VECTOR = "4211010203046b49d2006b49d1f6ff52590208928a7e"
+
+
+class HandoffTest(unittest.TestCase):
+    def tick(self, state, active, connected, now, peer_since=None, in_call=False):
+        return step(state, active, connected, now, PAIRED, wall=1000 + now, peer_since=peer_since, in_call=in_call)
+
+    def test_idle_holder_releases_at_once(self):
+        state, _ = self.tick(State(), False, True, 0)
+        state, action = self.tick(state, False, True, 1, peer_since=990)
+        self.assertEqual(action, "disconnect")
+        _, action = self.tick(state, False, False, 2)
+        self.assertIsNone(action)
+
+    def test_newer_player_wins_and_no_grab_back(self):
+        state, _ = self.tick(State(), True, True, 0)  # we started playing at wall 1000
+        state, action = self.tick(state, True, True, 5, peer_since=1004)
+        self.assertEqual(action, "disconnect")
+        for t in range(6, 60):
+            state, action = self.tick(state, True, False, t)
+            self.assertIsNone(action)
+            self.assertFalse(wants(state, True, False, t, PAIRED))
+
+    def test_older_player_does_not_win(self):
+        state, _ = self.tick(State(), True, True, 0)
+        _, action = self.tick(state, True, True, 5, peer_since=999)
+        self.assertIsNone(action)
+
+    def test_call_is_never_interrupted(self):
+        state, _ = self.tick(State(), True, True, 0)
+        _, action = self.tick(state, True, True, 5, peer_since=1004, in_call=True)
+        self.assertIsNone(action)
+
+    def test_wants_after_min_play(self):
+        state = State()
+        for t in range(3):
+            state, _ = self.tick(state, True, False, t)
+        self.assertTrue(wants(state, True, False, 2, PAIRED))
+        self.assertFalse(wants(state, True, True, 2, PAIRED))
+
+    def test_fast_retry_while_peer_lets_go(self):
+        state, actions = State(), []
+        for t in range(45):
+            state, action = self.tick(state, True, False, t)
+            if action:
+                actions.append(t)
+        self.assertEqual(actions, [2, 7, 12, 17, 22, 27, 32])  # then every 30 s
+
+
+class ProtocolTest(unittest.TestCase):
+    def test_round_trip(self):
+        data = pack_want(KEY, 7, 1_800_000_000, 1_799_999_990)
+        self.assertEqual(len(data), 22)
+        self.assertEqual(parse_want(KEY, data), (7, 1_800_000_000, 1_799_999_990))
+
+    def test_wrong_key_or_tampered_rejected(self):
+        data = pack_want(KEY, 7, 1_800_000_000, 1_799_999_990)
+        self.assertIsNone(parse_want(key_from_code("ZZZZ-ZZZZ-ZZZZ-ZZZZ"), data))
+        self.assertIsNone(parse_want(KEY, data[:10] + b"\x00" + data[11:]))
+
+    def test_code_ignores_case_and_dashes(self):
+        self.assertEqual(key_from_code("abcd efgh-jklm npqr"), KEY)
+
+    def test_vector_shared_with_android(self):
+        # same bytes in android/src/test/java/cz/btautoswitch/ProtocolTest.java
+        self.assertEqual(pack_want(KEY, 0x01020304, 1_800_000_000, 1_799_999_990).hex(),
+                         VECTOR)
+
+    def test_inbox(self):
+        box = Inbox(KEY, me=1)
+        box.add(pack_want(KEY, 1, 1000, 990), wall=1000)  # our own
+        box.add(pack_want(KEY, 2, 900, 890), wall=1000)  # stale
+        self.assertIsNone(box.pop())
+        msg = pack_want(KEY, 2, 1000, 995)
+        box.add(msg, wall=1001)
+        box.add(msg, wall=1002)  # repeated advertisement
+        self.assertEqual(box.pop(), 995)
+        box.add(msg, wall=1003)
+        self.assertIsNone(box.pop())
+
+
 class AudioActiveTest(unittest.TestCase):
     def test_playing_stream_is_activity(self):
         self.assertTrue(audio_active([stream(**{"application.name": "Riff"})], []))
@@ -103,6 +187,15 @@ class IoTest(unittest.TestCase):
             p.write_text("idle_seconds = 10\n")
             with self.assertRaises(SystemExit):
                 load_config(p)
+
+    def test_ensure_code_creates_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d, "config.toml")
+            p.write_text('address = "2C:BE:EE:A2:62:20"')
+            code = ensure_code(p)
+            self.assertRegex(code, r"^[A-Z2-9]{4}(-[A-Z2-9]{4}){3}$")
+            self.assertEqual(ensure_code(p), code)
+            self.assertEqual(load_config(p).key, key_from_code(code))
 
     def test_read_streams_survives_failure(self):
         with mock.patch("subprocess.run", side_effect=FileNotFoundError):

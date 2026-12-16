@@ -46,6 +46,21 @@ min_play_seconds = 2           # shorter sounds (notifications) do not grab them
 - It sees that an app holds an open audio stream, not whether it is audible: an app that
   keeps a silent stream open (some games, voice chat) counts as playing.
 
+## Phone (Android)
+
+For headphones that stay with one device (Galaxy Buds), the computer and the phone tell each
+other over Bluetooth LE who is playing, and the holder lets the headphones go. No Wi-Fi needed.
+
+1. Install the Linux part above. It prints a code like `ABCD-EFGH-JKLM-NPQR`
+   (`~/.local/bin/bt-autoswitch --code` shows it again).
+2. On the phone, install `bt-autoswitch.apk` from
+   [Releases](https://github.com/pomeranceu/bt-autoswitch/releases/tag/android).
+3. Open it, allow what it asks, tap your headphones, type the code.
+
+The last device to start playing gets the headphones; a call is never interrupted. The phone
+keeps them when nothing plays. Every message is signed with the code, so other people's
+devices cannot take them.
+
 ## Dual boot (Linux and macOS on one Mac)
 
 Both systems share the Mac's Bluetooth address, but each keeps its own pairing key. Pairing
