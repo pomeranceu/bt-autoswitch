@@ -102,7 +102,7 @@ class HandoffTest(unittest.TestCase):
         state, actions = State(), []
         for t in range(130):
             # the other device takes them straight back and keeps asking
-            state, action = self.tick(state, False, True, t, peer_since=990 if t % 5 == 0 else None)
+            state, action = self.tick(state, True, True, t, peer_since=2000 if t % 5 == 0 else None)
             if action:
                 actions.append(t)
         self.assertEqual(actions, [0, 60, 120])
