@@ -1,0 +1,33 @@
+name: windows
+on:
+  push:
+    paths: [windows/**, .github/workflows/windows.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet publish -c Release -o out
+      - name: Self-test
+        run: |
+          $p = Start-Process out/bt-autoswitch.exe -ArgumentList --self-test -Wait -PassThru
+          Get-Content self-test.txt
+          exit $p.ExitCode
+      - name: Publish exe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete windows --yes --cleanup-tag 2>$null
+          gh release create windows out/bt-autoswitch.exe --target "$env:GITHUB_SHA" `
+            --title "bt-autoswitch for Windows" `
+            --notes "Install with windows/install.ps1. Built from $env:GITHUB_REF_NAME @ $env:GITHUB_SHA."

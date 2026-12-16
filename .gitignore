@@ -3,3 +3,6 @@ __pycache__/
 android/build/
 android/.gradle/
 macos/build/
+windows/bin/
+windows/obj/
+windows/out/
